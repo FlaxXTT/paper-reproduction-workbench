@@ -1,0 +1,844 @@
+{
+  "name": "论文复现 · 并发审计与闭环",
+  "id": "paper-repro-local",
+  "active": false,
+  "nodes": [
+    {
+      "name": "运行合成演示",
+      "type": "n8n-nodes-base.manualTrigger",
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {},
+      "typeVersion": 1,
+      "id": "8d79ce7f-141c-5b79-81a7-893a2a16f322"
+    },
+    {
+      "name": "载入合成 PDF",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        200,
+        100
+      ],
+      "parameters": {
+        "jsCode": "return [{json: {mode: \"demo\"}}];"
+      },
+      "typeVersion": 2,
+      "id": "7d5f9f87-a686-5f83-804b-9bd9120ab49e"
+    },
+    {
+      "name": "接收论文 PDF",
+      "type": "n8n-nodes-base.webhook",
+      "position": [
+        0,
+        350
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "paper-reproduction-v1",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "typeVersion": 2,
+      "id": "bef7faa6-ab7c-5c88-bfd5-a6263864ee0b",
+      "webhookId": "6d36848e-91c4-507f-8dc8-83e102be22b4"
+    },
+    {
+      "name": "读取 PDF 与运行模式",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        200,
+        350
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst body = item.json.body ?? {};\nif (body.mode === 'demo') return [{ json: { mode: 'demo' } }];\n if (body.mode !== 'live' || !body.acceptance_plan) throw new Error('真实运行须提交 mode=live 和 acceptance_plan');\nif (typeof body.pdf_base64 === 'string') {\n   return [{ json: { mode: 'live', pdf_base64: body.pdf_base64, acceptance_plan: body.acceptance_plan } }];\n}\nconst key = Object.keys(item.binary ?? {})[0];\nif (!key) throw new Error('请以 paper 文件字段上传 PDF，或提供 pdf_base64');\nconst pdf = await this.helpers.getBinaryDataBuffer(0, key);\n return [{ json: { mode: 'live', pdf_base64: pdf.toString('base64'), acceptance_plan: body.acceptance_plan } }];"
+      },
+      "typeVersion": 2,
+      "id": "fa5191f4-5ff6-5b23-a268-236cdd5cd00a"
+    },
+    {
+      "name": "登记运行与归档 PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        420,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/intake",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "23b5e315-317e-51e6-a24a-b6279f1561d5"
+    },
+    {
+      "name": "PDF → Markdown 与图表",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        620,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/parse",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "6362a447-57f6-5a79-89e4-07a0ee4e271c"
+    },
+    {
+      "name": "检索官方及相关仓库",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        820,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "7fd34efc-8a4a-5e4f-b41a-be0961f8af55"
+    },
+    {
+      "name": "提取论文目标与容差",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1020,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/goals",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "842f571e-4312-5e0d-a1b1-80b48e6918a0"
+    },
+    {
+      "name": "投递长上下文复现",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1280,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/runner",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "f6aba90b-8b14-5b38-b561-7751ba473fd3"
+    },
+    {
+      "name": "投递审计 A · 方法",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1490,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/audit/method",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "273be618-0f45-5d3c-a845-a10d8bf230e9"
+    },
+    {
+      "name": "投递审计 B · 实验",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1690,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/audit/experiment",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "444321c5-9367-5104-a88b-0112b6399c67"
+    },
+    {
+      "name": "投递审计 C · 结果",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        1890,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/audit/result",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "c56cabf2-392b-5726-ac52-2fe9d1adf05f"
+    },
+    {
+      "name": "查收候选与三份意见",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        2150,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/poll",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "9cf52cc0-c565-522c-8d2f-e70d5124e0c7"
+    },
+    {
+      "name": "本轮回执已收齐？",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        2350,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.ready }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "typeVersion": 1,
+      "id": "01fc54d7-ace7-5b3f-9554-64be691d78a2"
+    },
+    {
+      "name": "等待后再检查",
+      "type": "n8n-nodes-base.wait",
+      "position": [
+        2260,
+        440
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 2,
+        "unit": "seconds"
+      },
+      "typeVersion": 1.1,
+      "id": "39f8113c-14b2-508f-adb5-e1e022923f7e",
+      "webhookId": "f9bfd408-5586-565a-8632-fec85600c444"
+    },
+    {
+      "name": "有任务失败？",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        2550,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.failed }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "typeVersion": 1,
+      "id": "39168c98-cebc-530a-b8ed-d55a52883049"
+    },
+    {
+      "name": "标记失败并保留证据",
+      "type": "n8n-nodes-base.stopAndError",
+      "position": [
+        2720,
+        470
+      ],
+      "parameters": {
+        "errorMessage": "={{ JSON.stringify($json.failures) }}"
+      },
+      "typeVersion": 1,
+      "id": "147258d1-a276-5c0c-af4b-160880221cec"
+    },
+    {
+      "name": "对抗审阅 · 刻薄审阅 → 去除牛角尖",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        2760,
+        150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/adversarial",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "83b0a594-7781-555e-9c3f-bc31cc169279"
+    },
+    {
+      "name": "证据仲裁 · 无对话历史",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        2885,
+        150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/judge",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "6e9c6d41-e395-5593-bf67-70c1a534e847"
+    },
+    {
+      "name": "确定性对比指标",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        2970,
+        150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/compare",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "60b1df60-e4ae-5751-9ff5-37d24b1f0a8d"
+    },
+    {
+      "name": "全证据独立终审",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        3180,
+        150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/final",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "698a0673-caf0-52df-9edf-95ffb282a490"
+    },
+    {
+      "name": "达到验收目标？",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        3400,
+        150
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.approved }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "typeVersion": 1,
+      "id": "bacb32dd-19f0-5a5f-8490-c45ec2efb7cd"
+    },
+    {
+      "name": "还有可用轮次？",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        3620,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.retry }}",
+              "operation": "equal",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "typeVersion": 1,
+      "id": "4ed2a512-291a-5794-b5de-2e8fe28049cf"
+    },
+    {
+      "name": "三路重新讨论 → 修订项",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        3180,
+        650
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/feedback",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "b9f9f09b-e6f4-5b4f-a379-f36f17cc1235"
+    },
+    {
+      "name": "保存复现报告",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [
+        3880,
+        150
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5689/report",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 420000
+        }
+      },
+      "typeVersion": 4.2,
+      "id": "baee2351-aa38-5aee-84ff-8877020028af"
+    },
+    {
+      "name": "入口说明",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -70,
+        -100
+      ],
+      "parameters": {
+        "content": "## 1 · 论文入口\n上方手动运行使用合成 PDF。真实入口接收 PDF，默认未启用。",
+        "width": 420,
+        "height": 520,
+        "color": 7
+      },
+      "typeVersion": 1,
+      "id": "d0561818-3f17-5368-beb6-73a7c12c29b9"
+    },
+    {
+      "name": "预处理说明",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        360,
+        20
+      ],
+      "parameters": {
+        "content": "## 2 · 预处理与检索\n归档原件 → 文档解析 → 搜索参考仓库 → 提取复现目标",
+        "width": 820,
+        "height": 350,
+        "color": 7
+      },
+      "typeVersion": 1,
+      "id": "1b3f1971-310d-5132-a531-9b99feebe561"
+    },
+    {
+      "name": "并发说明",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1210,
+        20
+      ],
+      "parameters": {
+        "content": "## 3 · 复现与并发审计\n四个投递节点立即返回。协调服务异步运行，三路审计分别读取同一轮候选。",
+        "width": 830,
+        "height": 350,
+        "color": 7
+      },
+      "typeVersion": 1,
+      "id": "b41d6936-ae08-54f9-838b-06958f99a60d"
+    },
+    {
+      "name": "汇合说明",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2080,
+        20
+      ],
+      "parameters": {
+        "content": "## 4 · 等待与汇合\n按运行 ID、轮次和角色收齐证据。任务失败进入失败分支。",
+        "width": 580,
+        "height": 570,
+        "color": 7
+      },
+      "typeVersion": 1,
+      "id": "83014165-d86f-5378-bd83-ccf51dbc1737"
+    },
+    {
+      "name": "终审说明",
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2690,
+        -45
+      ],
+      "parameters": {
+        "content": "## 5 · 验收与反馈\n刻薄审阅先挑差异，去除牛角尖再独立筛选；只有保留项进入仲裁。退回后回到同一执行工作区重跑，最多三轮。",
+        "width": 1350,
+        "height": 805,
+        "color": 7
+      },
+      "typeVersion": 1,
+      "id": "144a1fc7-5b70-5ccb-b5db-82f825a37dfa"
+    }
+  ],
+  "connections": {
+    "运行合成演示": {
+      "main": [
+        [
+          {
+            "node": "载入合成 PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "载入合成 PDF": {
+      "main": [
+        [
+          {
+            "node": "登记运行与归档 PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "接收论文 PDF": {
+      "main": [
+        [
+          {
+            "node": "读取 PDF 与运行模式",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "读取 PDF 与运行模式": {
+      "main": [
+        [
+          {
+            "node": "登记运行与归档 PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "登记运行与归档 PDF": {
+      "main": [
+        [
+          {
+            "node": "PDF → Markdown 与图表",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF → Markdown 与图表": {
+      "main": [
+        [
+          {
+            "node": "检索官方及相关仓库",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "检索官方及相关仓库": {
+      "main": [
+        [
+          {
+            "node": "提取论文目标与容差",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提取论文目标与容差": {
+      "main": [
+        [
+          {
+            "node": "投递长上下文复现",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "投递长上下文复现": {
+      "main": [
+        [
+          {
+            "node": "投递审计 A · 方法",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "投递审计 A · 方法": {
+      "main": [
+        [
+          {
+            "node": "投递审计 B · 实验",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "投递审计 B · 实验": {
+      "main": [
+        [
+          {
+            "node": "投递审计 C · 结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "投递审计 C · 结果": {
+      "main": [
+        [
+          {
+            "node": "查收候选与三份意见",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "查收候选与三份意见": {
+      "main": [
+        [
+          {
+            "node": "本轮回执已收齐？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "本轮回执已收齐？": {
+      "main": [
+        [
+          {
+            "node": "有任务失败？",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "等待后再检查",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "等待后再检查": {
+      "main": [
+        [
+          {
+            "node": "查收候选与三份意见",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "有任务失败？": {
+      "main": [
+        [
+          {
+            "node": "标记失败并保留证据",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "对抗审阅 · 刻薄审阅 → 去除牛角尖",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "对抗审阅 · 刻薄审阅 → 去除牛角尖": {
+      "main": [
+        [
+          {
+            "node": "证据仲裁 · 无对话历史",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "证据仲裁 · 无对话历史": {
+      "main": [
+        [
+          {
+            "node": "确定性对比指标",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "确定性对比指标": {
+      "main": [
+        [
+          {
+            "node": "全证据独立终审",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "全证据独立终审": {
+      "main": [
+        [
+          {
+            "node": "达到验收目标？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "达到验收目标？": {
+      "main": [
+        [
+          {
+            "node": "保存复现报告",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "还有可用轮次？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "还有可用轮次？": {
+      "main": [
+        [
+          {
+            "node": "三路重新讨论 → 修订项",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "保存复现报告",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "三路重新讨论 → 修订项": {
+      "main": [
+        [
+          {
+            "node": "投递长上下文复现",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionTimeout": 3600
+  }
+}

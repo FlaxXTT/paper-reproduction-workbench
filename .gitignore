@@ -1,0 +1,11 @@
+/runtime/
+/runtime-pnpm/*
+!/runtime-pnpm/package.json
+!/runtime-pnpm/pnpm-lock.yaml
+!/runtime-pnpm/pnpm-workspace.yaml
+/state/
+/.venv/
+__pycache__/
+.env
+.env.*
+.DS_Store

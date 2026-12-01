@@ -1,0 +1,21 @@
+packages:
+  - .
+allowBuilds:
+  sqlite3: true
+  "@n8n/node-inspector": true
+  esbuild: true
+  sharp: true
+  isolated-vm: true
+  cpu-features: false
+  ssh2: false
+  "@parcel/watcher": false
+  protobufjs: false
+  "@google/genai": false
+  "@confluentinc/kafka-javascript": false
+  "@scarf/scarf": false
+  "@sentry/node-cpu-profiler": false
+  "@sentry/node-native-stacktrace": false
+  agent-browser: false
+  msgpackr-extract: false
+  oracledb: false
+  vue-demi: false
