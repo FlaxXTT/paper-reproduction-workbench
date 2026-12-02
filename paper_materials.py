@@ -59,7 +59,8 @@ def normalize(files):
     names = set()
     for name, raw in files:
         if (not isinstance(name, str) or not 1 <= len(name) <= 180 or name in {".", ".."}
-                or re.search(r"[/\\\x00-\x1f]", name) or name.casefold() in names):
+                or name.endswith((" ", ".")) or re.match(r"(?i)^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)", name)
+                or any(c in name for c in ':*?"<>|') or re.search(r"[/\\\x00-\x1f]", name) or name.casefold() in names):
             raise ValueError(f"材料文件名无效或重复：{name}。请先为同名附件改名。")
         names.add(name.casefold())
         if not raw or len(raw) > MAX_FILE:

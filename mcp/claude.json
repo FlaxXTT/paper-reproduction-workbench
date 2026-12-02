@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "paper-reproduction": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--script",
+        "${CLAUDE_PLUGIN_ROOT}/plugin_mcp.py"
+      ]
+    }
+  }
+}

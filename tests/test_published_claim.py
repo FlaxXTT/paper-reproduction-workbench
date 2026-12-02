@@ -177,12 +177,14 @@ class PublishedClaimTest(unittest.TestCase):
                 environment["PAPER_" + role.upper() + "_URL"] = service + "/" + role
             bootstrap = ("from pathlib import Path; import desktop_engine as app, sys;"
                          "app.STATE=Path(sys.argv.pop(1)); app.CONFIG=app.STATE/'no-settings'; app.main()")
-            args = [sys.executable, "-c", bootstrap, str(directory / "state"),
+            args = [sys.executable, "-X", "utf8", "-c", bootstrap, str(directory / "state"),
                     "--acceptance-plan", str(acceptance), "--materials", str(source)]
-            result = subprocess.run(args, cwd=desktop_engine.ROOT, env=environment, capture_output=True, text=True, timeout=45)
+            result = subprocess.run(args, cwd=desktop_engine.ROOT, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=45)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             lines = [json.loads(line) for line in result.stdout.splitlines()]
             report = lines[-1]["report"]
+            html = Path(next(item["path"] for item in lines if item.get("kind")=="started")) / "report.html"
+            self.assertIn("待复核" if forge else "通过", html.read_text(encoding="utf-8"))
             self.assertFalse(report["rounds"][0]["comparison"]["assertions"]["dataset1_mean_y:samples"]["passed"])
             self.assertEqual(len(reviewer_inputs), 0 if forge else 2)
             self.assertEqual(len(executions), 2 * report["round"])

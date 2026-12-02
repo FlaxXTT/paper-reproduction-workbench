@@ -15,6 +15,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import coordinator
+import portable_runtime
 from desktop_extensions import ExtensionRuntime, invoke_mcp, preview_bindings, read_mcp, skill_context
 from desktop_workspace import (
     BY_STAGE, EXTENSIONS, N8N_FILE, PROMPT_CATALOG, SAVED_WORKSPACE, STAGES, STARTER_FILES,
@@ -28,8 +29,8 @@ from reproduction_evidence import digest, load_plan, validate_plan
 
 
 ROOT = Path(__file__).resolve().parent
-STATE = ROOT / "state" / "desktop"
-CONFIG = Path.home() / ".config" / "paper-reproduction" / "config.json"
+STATE = portable_runtime.state_path(ROOT / "state" / "desktop")
+CONFIG = (STATE / "config.json" if os.name == "nt" else Path.home() / ".config" / "paper-reproduction" / "config.json")
 PROGRESS = {
     "/parse": "材料已在入口归档",
     "/search": "已准备代码检索",
@@ -54,8 +55,10 @@ def load_settings():
         return
     with CONFIG.open(encoding="utf-8") as source:
         permissions = os.fstat(source.fileno())
-        if permissions.st_uid != os.getuid() or stat.S_IMODE(permissions.st_mode) & 0o077:
+        if os.name != "nt" and (permissions.st_uid != os.getuid() or stat.S_IMODE(permissions.st_mode) & 0o077):
             raise ValueError(f"配置文件权限须为 600：{CONFIG}")
+        if os.name == "nt":
+            portable_runtime.check_private_acl(CONFIG)
         values = json.load(source)
     if not isinstance(values, dict) or any(
         not name.startswith("PAPER_") or not isinstance(value, str)
@@ -167,7 +170,8 @@ def run_n8n(scope, workspace, extensions_enabled):
         flow = compile_workflow(workspace, endpoint=f"http://127.0.0.1:{server.server_port}{prefix}", scope=scope)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            diagnostics = execute_graph(flow, server.server_port)
+            executor = portable_runtime.execute_graph if os.environ.get("PAPER_HOST_ENGINE") == "portable" or os.name == "nt" else execute_graph
+            diagnostics = executor(flow, server.server_port)
         finally:
             server.shutdown()
     report_path = STATE / run_id / "report.json"
@@ -359,8 +363,13 @@ def main():
     (directory / "workspace.json").write_text(json.dumps(workspace, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     start = next(node["id"] for node in workspace["nodes"] if node["stage"] == "start")
     emit("started", path=str(directory), node=start)
-    path = run_n8n(scope, workspace, args.extensions and active_extensions)
-    emit("complete", path=str(path), report=json.loads(path.read_text()))
+    try:
+        path = run_n8n(scope, workspace, args.extensions and active_extensions)
+    except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+        rounds = [int(p.stem.split("-")[-1]) for p in directory.glob("candidate-[1-3].json")]
+        coordinator.incomplete_report(scope["run_id"], max(rounds, default=scope["round"]), request["mode"], ["workflow"])
+        raise
+    emit("complete", path=str(path), report=json.loads(path.read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

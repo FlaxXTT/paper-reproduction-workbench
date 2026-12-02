@@ -1,0 +1,7 @@
+# Post-unblinding comparison plates
+
+During independent execution, optionally attach up to 32 pre-rendered PNG, JPEG or WebP images to `artifacts.figures` on the runner or verifier response. Each entry has an opaque `target` such as `claim_01`, a `panel` such as `a`, `image_data_url`, and a short `caption`. Optional `method`, `difference` and `cause_evidence` describe archived observations; do not guess the paper's answer or the authors' implementation. The coordinator restores claim IDs after archiving the blind candidate. Use independently generated image bytes; never send the paper illustration to a blind runner.
+
+The terminal joins plates to supplied paper figures using the locked limit's figure, target and panel. Prefer a verifier plate, then a candidate plate, and identify the source in the HTML. If identifiers are missing or ambiguous, the renderer displays the missing side and lists the available run image separately. Numeric comparisons always use the existing coordinator recomputation. Do not describe a render as a successful independent reproduction unless the scientific gate passed.
+
+Deliver one self-contained report.html plus the original report.json. Put each comparable figure pair and the metric table before methodology prose. Preserve units, time windows and missing values. Expandable method, archived source and sample tables explain the implementation. For incomplete runs, identify failed assertions and the extent of any verified diagnosis. The comparison format must work for a new paper without this project's demonstration data.

@@ -10,7 +10,7 @@ python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3
 if [ ! -x .venv/bin/python3 ]; then
     python3 -m venv .venv
 fi
-.venv/bin/python3 -m pip install 'PyYAML==6.0.3' 'PyMuPDF==1.26.7'
+.venv/bin/python3 -m pip install 'mcp==1.27.2' 'PyYAML==6.0.3' 'PyMuPDF==1.26.7'
 
 version=24.23.0
 if [ ! -x runtime/node24/bin/node ]; then
