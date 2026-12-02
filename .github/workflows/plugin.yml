@@ -21,3 +21,11 @@ jobs:
       - run: python -m pip install "mcp==1.27.2" "PyYAML==6.0.3" "PyMuPDF==1.26.7"
       - run: python -m unittest discover -s tests -v
 
+      - name: Build Apple Silicon desktop bundle
+        if: runner.os == 'macOS'
+        run: sh desktop/install.sh "$RUNNER_TEMP/PaperWorkbench.app"
+      - run: python package_plugin.py paper-workbench-plugin.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paper-workbench-plugin-${{ runner.os }}
+          path: paper-workbench-plugin.zip

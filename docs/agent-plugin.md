@@ -4,7 +4,7 @@
 
 ## 安装
 
-先安装 uv 和目标宿主 CLI。在本仓库根目录执行对应命令。安装器先验证 Python 运行环境，再用宿主自己的 marketplace 命令安装本地插件。首次 uv 启动需要下载依赖。安装后在宿主中重新打开会话。保留 marketplace 的源目录供更新使用。
+先安装 uv 和目标宿主 CLI。在本仓库根目录执行对应命令。安装器先验证 Python 运行环境，再用宿主自己的 marketplace 命令安装本地插件。首次 uv 启动需要下载依赖。安装后在宿主中重新打开会话。安装器只将清单列出的插件代码与技能复制到用户数据目录的 plugin-sources，再注册这份快照。构建可分发的干净 ZIP 使用 `python package_plugin.py paper-workbench-plugin.zip`。
 
 | 宿主 | Windows PowerShell | macOS 终端 |
 |---|---|---|

@@ -171,7 +171,7 @@ class PublishedClaimTest(unittest.TestCase):
                 return f"http://127.0.0.1:{server.server_port}"
 
             environment = {key: value for key, value in os.environ.items() if not key.startswith("PAPER_")}
-            environment.update(PAPER_ENABLE_LIVE="1", PAPER_RUNNER_URL=serve(run) + "/run", PAPER_VERIFIER_URL=serve(replay) + "/replay")
+            environment.update(PAPER_HOST_ENGINE="portable", PAPER_ENABLE_LIVE="1", PAPER_RUNNER_URL=serve(run) + "/run", PAPER_VERIFIER_URL=serve(replay) + "/replay")
             service = serve(models)
             for role in ("goals", "search", "method", "experiment", "result", "skeptic", "triage", "judge", "final"):
                 environment["PAPER_" + role.upper() + "_URL"] = service + "/" + role
