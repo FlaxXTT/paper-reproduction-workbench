@@ -159,6 +159,16 @@ def get_report(arguments):
             if report.is_file():
                 result = {"report": json.loads(report.read_text(encoding="utf-8"))}
                 html_file = item / "report.html"
+                # Existing completed runs may predate the HTML terminal.
+                plan = item / "acceptance-plan.json"
+                paper = item / "paper.json"
+                if not html_file.exists() and plan.is_file() and paper.is_file():
+                    from visual_report import write_html
+                    archived = result["report"]
+                    replay = item / f"replay-{int(archived['round'])}.json"
+                    write_html(item, json.loads(paper.read_text(encoding="utf-8")),
+                               json.loads(plan.read_text(encoding="utf-8")), archived,
+                               json.loads(replay.read_text(encoding="utf-8")) if replay.is_file() else {})
                 if html_file.is_file():
                     result["html_path"] = str(html_file.resolve())
                 return result

@@ -39,7 +39,7 @@ def main():
         execute(["codex","plugin","marketplace","add","."],cwd=source)
         execute(["codex","plugin","add","paper-reproduction@paper-workbench"])
     else:
-        execute(["claude","plugin","marketplace","add","."],cwd=source)
+        execute(["claude","plugin","marketplace","add","./"],cwd=source)
         execute(["claude","plugin","install","paper-reproduction@paper-workbench"])
 
 
