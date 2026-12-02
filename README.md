@@ -2,7 +2,7 @@
 
 **先用方法复现，再揭盲看结果。** 一个 macOS 桌面工作台，用 n8n 编排论文复现、独立复跑和对抗审阅，并把结论绑定到可追溯的证据。
 
-[下载 v1.5.0](https://github.com/FlaxXTT/paper-reproduction-workbench/releases/tag/v1.5.0) · [安装与配置](docs/configuration.md) · [DeepCode 对照](#与-deepcode-的对照)
+[下载 v1.6.0](https://github.com/FlaxXTT/paper-reproduction-workbench/releases/tag/v1.6.0) · [安装与配置](docs/configuration.md) · [DeepCode 对照](#与-deepcode-的对照)
 
 ![论文复现工作台：节点画布和对抗审阅提示词编辑器](docs/images/workbench.png)
 
@@ -75,7 +75,7 @@ sh bootstrap.sh
 open "$HOME/Applications/论文复现.app"
 ```
 
-也可下载 [Release 源码包](https://github.com/FlaxXTT/paper-reproduction-workbench/releases/tag/v1.5.0)，解压到固定目录后运行 `sh bootstrap.sh`。安装器从上游安装固定版本的 Node.js 和 n8n，编译并本机签名 macOS 应用；运行时、配置文件和运行记录不随包发布。移动仓库后，从新路径运行 `sh desktop/install.sh`。
+也可下载 [Release 源码包](https://github.com/FlaxXTT/paper-reproduction-workbench/releases/tag/v1.6.0)，解压到固定目录后运行 `sh bootstrap.sh`。安装器从上游安装固定版本的 Node.js 和 n8n，编译并本机签名 macOS 应用；运行时、配置文件和运行记录不随包发布。移动仓库后，从新路径运行 `sh desktop/install.sh`。
 
 - **运行演示：** 点「试跑」，查看从均值 3 被退回到均值 4 通过复算的两轮证据。
 - **真实项目：** 提交论文源文件、锁定的验收计划，并配置真实执行器与独立复跑服务；模型可走 API 或已支持的桌面 Agent。见[配置与接口](docs/configuration.md)。

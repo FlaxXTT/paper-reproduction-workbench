@@ -54,7 +54,7 @@ function execute(name, args) {
   });
 }
 
-const server = new Server({ name: "paper-reproduction", version: "1.5.0" }, { capabilities: { tools: {} } });
+const server = new Server({ name: "paper-reproduction", version: "1.6.0" }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
 server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   const result = tools.some((item) => item.name === params.name)
