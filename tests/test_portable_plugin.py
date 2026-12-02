@@ -42,7 +42,7 @@ class PluginTest(unittest.TestCase):
                 result=await call("get_report",args)
                 self.assertEqual(result["mode"],"demo")
                 doc=Path(result["html_path"])
-                self.assertTrue(doc.is_relative_to(folder))
+                self.assertTrue(doc.resolve().is_relative_to(Path(folder).resolve()), (doc, folder))
                 self.assertIn("结果对照",doc.read_text(encoding="utf-8"))
                 self.assertTrue(Path(result["json_path"]).is_file())
 
