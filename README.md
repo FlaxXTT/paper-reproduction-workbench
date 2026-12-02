@@ -1,8 +1,8 @@
 # 论文复现工作台 · Paper Reproduction Workbench
 
-**先用方法复现，再揭盲看结果。** 一个 macOS 桌面工作台，用 n8n 编排论文复现、独立复跑和对抗审阅，并把结论绑定到可追溯的证据。
+**先用方法复现，再揭盲看结果。** Windows / macOS 双端 Agent 插件，可在 Codex、Claude Code 或其他 stdio MCP 宿主中运行论文复现、独立复跑和对抗审阅，终点自动交付离线图表对照 HTML。macOS 另提供 SwiftUI 桌面工作台与 n8n。
 
-[下载 v1.6.0](https://github.com/FlaxXTT/paper-reproduction-workbench/releases/tag/v1.6.0) · [安装与配置](docs/configuration.md) · [DeepCode 对照](#与-deepcode-的对照)
+[双端插件安装与演示](docs/agent-plugin.md) · [下载 macOS v1.6.0](https://github.com/FlaxXTT/paper-reproduction-workbench/releases/tag/v1.6.0) · [安装与配置](docs/configuration.md) · [DeepCode 对照](#与-deepcode-的对照)
 
 ![论文复现工作台：节点画布和对抗审阅提示词编辑器](docs/images/workbench.png)
 
@@ -80,7 +80,7 @@ flowchart LR
 
 图中的 n8n 方案后来演进成该工作台：真实材料走 Markdown/LaTeX 入口；检索和全文在归档后揭盲；验收增加独立复跑、原始产物复算和逐项复验。DeepCode 在当时源码快照中的 Paper2Code 路线则将规划、实现和代码测试集成到同一套工具里。
 
-## 安装与试跑
+## macOS 桌面应用安装与试跑
 
 **Apple Silicon、macOS 14+、Python 3.11+、Xcode 或 Command Line Tools。** 首次安装需要网络下载锁定的依赖及若干 GB 磁盘空间；试跑本身不需要 API Key。
 

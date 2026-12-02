@@ -19,6 +19,7 @@ from reproduction_evidence import digest, validate_plan
 
 STATE = engine.STATE / "agent-control"
 TOOL_NAMES = {"get_workflow", "apply_workflow", "start_run", "run_status", "cancel_run", "get_report", "stage_inputs"}
+_supervisors = {}
 ID = re.compile(r"[a-f0-9]{32}")
 
 
@@ -76,7 +77,7 @@ def start_run(arguments):
         if not isinstance(input_id, str) or not ID.fullmatch(input_id):
             raise ValueError("真实运行先调用 stage_inputs 提交材料和验收计划。")
         input_folder = STATE / "inputs" / input_id
-        documented = json.loads((input_folder / ".input.json").read_text())
+        documented = json.loads((input_folder / ".input.json").read_text(encoding="utf-8"))
         plan = STATE / run_id / "acceptance-plan.json"
         atomic_json(plan, documented["plan"])
         command.extend(["--acceptance-plan", str(plan), "--materials", *(str(input_folder / name) for name in documented["names"])])
@@ -84,8 +85,13 @@ def start_run(arguments):
     atomic_json(directory / "workspace.json", workspace)
     atomic_json(directory / "request.json", {"mode": mode})
     supervisor = [sys.executable, str(Path(__file__).resolve()), "--supervise", run_id, *command]
-    with (directory / "events.jsonl").open("ab") as output, (directory / "workspace.json").open("rb") as source:
-        subprocess.Popen(supervisor, stdin=source, stdout=output, stderr=output, start_new_session=True)
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    for key, process in list(_supervisors.items()):
+        if process.poll() is not None:
+            _supervisors.pop(key, None)
+    _supervisors[run_id] = subprocess.Popen(
+        supervisor, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={**os.environ, "PYTHONUTF8": "1"}, **options)
     return {"run_id": run_id, "status": "running"}
 
 
@@ -115,7 +121,10 @@ def run_status(arguments):
         pass
     end = directory / "exit.json"
     if end.is_file():
-        status = json.loads(end.read_text())["status"]
+        status = json.loads(end.read_text(encoding="utf-8"))["status"]
+        process = _supervisors.pop(directory.name, None)
+        if process is not None:
+            process.wait(timeout=5)
     else:
         status = "running" if (directory / "pid.json").exists() else "starting"
     return {"run_id": directory.name, "status": status, "events": events[-24:]}
@@ -126,8 +135,11 @@ def cancel_run(arguments):
     if (directory / "exit.json").exists():
         return run_status(arguments)
     try:
-        pid = json.loads((directory / "pid.json").read_text())["pid"]
+        pid = json.loads((directory / "pid.json").read_text(encoding="utf-8"))["pid"]
     except FileNotFoundError:
+        (directory / "cancel-requested").touch()
+        return {"run_id": directory.name, "status": "cancelling"}
+    if os.name == "nt":
         (directory / "cancel-requested").touch()
         return {"run_id": directory.name, "status": "cancelling"}
     result = subprocess.run(["/bin/ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, check=False)
@@ -142,10 +154,24 @@ def get_report(arguments):
     directory = directory_for(arguments)
     for item in engine.STATE.glob("[0-9a-f]" * 32):
         marker = item / "control-id"
-        if marker.is_file() and marker.read_text() == directory.name:
+        if marker.is_file() and marker.read_text(encoding="utf-8") == directory.name:
             report = item / "report.json"
             if report.is_file():
-                return {"report": json.loads(report.read_text())}
+                result = {"report": json.loads(report.read_text(encoding="utf-8"))}
+                html_file = item / "report.html"
+                # Existing completed runs may predate the HTML terminal.
+                plan = item / "acceptance-plan.json"
+                paper = item / "paper.json"
+                if not html_file.exists() and plan.is_file() and paper.is_file():
+                    from visual_report import write_html
+                    archived = result["report"]
+                    replay = item / f"replay-{int(archived['round'])}.json"
+                    write_html(item, json.loads(paper.read_text(encoding="utf-8")),
+                               json.loads(plan.read_text(encoding="utf-8")), archived,
+                               json.loads(replay.read_text(encoding="utf-8")) if replay.is_file() else {})
+                if html_file.is_file():
+                    result["html_path"] = str(html_file.resolve())
+                return result
             break
     return run_status(arguments)
 
@@ -159,7 +185,23 @@ def supervise(run_id, command):
     atomic_json(directory / "pid.json", {"pid": os.getpid()})
     if (directory / "cancel-requested").exists():
         stop(None, None)
-    code = subprocess.call(command, env={**os.environ, "PAPER_BRIDGE_RUN_ID": run_id})
+    with (directory / "events.jsonl").open("ab") as output, (directory / "workspace.json").open("rb") as source:
+        try:
+            child = subprocess.Popen(command, stdin=source, stdout=output, stderr=output,
+                                     env={**os.environ, "PAPER_BRIDGE_RUN_ID": run_id})
+        except OSError:
+            atomic_json(directory / "exit.json", {"status": "error"})
+            raise
+        with child:
+            while True:
+                try:
+                    code = child.wait(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    if os.name == "nt" and (directory / "cancel-requested").exists():
+                        child.terminate()
+                        code = child.wait()
+                        break
     status = "cancelled" if (directory / "cancel-requested").exists() else ("finished" if code == 0 else "error")
     atomic_json(directory / "exit.json", {"status": status})
 

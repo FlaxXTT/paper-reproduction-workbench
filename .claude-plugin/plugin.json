@@ -1,0 +1,9 @@
+{
+  "name": "paper-reproduction",
+  "version": "1.7.0",
+  "description": "Run masked paper reproduction, independent replay and evidence review, then deliver an offline comparison HTML.",
+  "mcpServers": "./mcp/claude.json",
+  "author": {
+    "name": "Paper Reproduction Workbench contributors"
+  }
+}

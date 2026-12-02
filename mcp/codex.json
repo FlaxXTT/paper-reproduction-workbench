@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "paper-reproduction": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--script",
+        "./plugin_mcp.py"
+      ],
+      "cwd": ".",
+      "startup_timeout_sec": 120,
+      "env_vars": [
+        "PAPER_WORKBENCH_HOME",
+        "PAPER_ENABLE_LIVE"
+      ]
+    }
+  }
+}

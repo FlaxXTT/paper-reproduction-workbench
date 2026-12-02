@@ -72,6 +72,8 @@ def discover(provider):
 
 def validate_native(role, route):
     provider = route["provider"]
+    if os.name == "nt":
+        raise ValueError("Windows 角色服务请使用独立 API 或 Agent Bridge；本机 CLI 沙箱仅适用于 macOS。")
     discover(provider)
     if provider == "opencode" and route["model"] and "/" not in route["model"]:
         raise ValueError(f"{role} 的 OpenCode 模型须采用 provider/model 格式。")

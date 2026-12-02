@@ -468,7 +468,9 @@
         }
       },
       "typeVersion": 4.2,
-      "id": "baee2351-aa38-5aee-84ff-8877020028af"
+      "id": "baee2351-aa38-5aee-84ff-8877020028af",
+      "notesInFlow": true,
+      "notes": "最终交付 report.html 图表对照和 report.json 证据裁决；未复现项与缺图须明确标记。"
     },
     {
       "name": "入口说明",

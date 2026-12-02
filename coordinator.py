@@ -1,6 +1,7 @@
 """Loopback job coordinator shared by the desktop and n8n workflows."""
 
-import fcntl
+from portable_runtime import exclusive_lock
+from visual_report import write_html
 import base64
 import concurrent.futures
 import json
@@ -44,7 +45,7 @@ MASKED_RUNNER_INSTRUCTIONS = (
     "Implement only the supplied methodology and locked execution protocol. The original paper, abstract, results, "
     "target values and reviewer messages are withheld. Do not fetch the paper, search for its results or use prior "
     "outside knowledge as an expected target. Execute the experiment and archive the real code, process log and raw "
-    "observations. Use the opaque claim IDs provided in goals for metrics and artifacts.rows. On a rerun, use only "
+    "observations. Optional artifacts.figures may include data-only PNG/JPEG/WebP image_data_url, opaque target, panel and caption. Never copy original figures. Use the opaque claim IDs provided in goals for metrics and artifacts.rows. On a rerun, use only "
     "the result-blind repair instructions and this run's own implementation history."
 )
 
@@ -67,7 +68,7 @@ def initialize(*, recover_interrupted=True):
 
 
 def load(run, name):
-    return json.loads((STATE / run / name).read_text())
+    return json.loads((STATE / run / name).read_text(encoding="utf-8"))
 
 
 def save(run, name, value):
@@ -456,6 +457,12 @@ def restore_claim_ids(execution, plan):
         result["artifacts"] = {**result["artifacts"], "rows": {
             mapping[key]: value for key, value in result["artifacts"]["rows"].items() if key in mapping
         }}
+    artifacts = result.get("artifacts")
+    if isinstance(artifacts, dict) and isinstance(artifacts.get("figures"), list):
+        result["artifacts"] = {**artifacts, "figures": [
+            {**f, "target": mapping.get(f.get("target"), "")} if isinstance(f, dict) and isinstance(f.get("target"), str) else f
+            for f in artifacts["figures"]
+        ]}
     return result
 
 
@@ -550,8 +557,7 @@ def failure_summary(run, number):
 
 def diagnose_and_stop(run, number, mode):
     directory = STATE / run
-    with (directory / "ci-diagnosis.lock").open("a") as guard:
-        fcntl.flock(guard, fcntl.LOCK_EX)
+    with exclusive_lock(directory / "ci-diagnosis.lock"):
         if (directory / "ci-stop.json").exists():
             return load(run, "ci-stop.json")
         history = [failure_summary(run, n) for n in (number - 1, number)]
@@ -569,6 +575,20 @@ def diagnose_and_stop(run, number, mode):
             stop["error_type"] = type(exc).__name__
         save(run, "ci-stop.json", stop)
         return stop
+
+
+def incomplete_report(run, attempt, mode, stages):
+    """Record a technical failure without manufacturing a scientific verdict."""
+    directory = STATE / run
+    if (directory / "report.json").exists():
+        return
+    data = {"run_id": run, "round": attempt, "mode": mode, "status": "error",
+            "failed_stages": sorted(stages), "html_report": "report.html", "verified_claims": [],
+            "candidate": {}, "limits": [], "comparison": {"passed": False, "checks": [], "assertions": {}},
+            "rounds": []}
+    paper = load(run, "paper.json") if (directory / "paper.json").is_file() else {}
+    write_html(directory, paper, load(run, "acceptance-plan.json"), data, {})
+    save(run, "report.json", data)
 
 
 def dispatch(path, data):
@@ -612,8 +632,7 @@ def dispatch(path, data):
         role = path[1:]
         if role == "goals":
             result = public_goals(plan)
-            with (STATE / run / "limits.lock").open("a") as guard:
-                fcntl.flock(guard, fcntl.LOCK_EX)
+            with exclusive_lock(STATE / run / "limits.lock"):
                 request = load(run, "request.json")
                 if not request.get("limits_sha256"):
                     extracted = invoke("goals", {**scope, "paper": paper, "goals": result}, mode)
@@ -679,6 +698,7 @@ def dispatch(path, data):
         failures = {role: value[1] for role, value in results.items() if value and value[0] == "error"}
         if failures:
             save(run, f"failures-{attempt}.json", failures)
+            incomplete_report(run, attempt, mode, failures)
             return {**scope, "ready": True, "failed": True, "failures": failures}
         ready = all(v and v[0] == "done" for v in results.values())
         return {**scope, "ready": ready, "failed": False,
@@ -809,6 +829,10 @@ def dispatch(path, data):
             report["figure_notes"] = load(run, "figure-notes.json")
         if "ci_stop" in final:
             report["ci_stop"] = final["ci_stop"]
+        directory = STATE / run
+        replay = load(run, f"replay-{attempt}.json") if (directory / f"replay-{attempt}.json").exists() else {}
+        write_html(directory, paper, plan, report, replay)
+        report["html_report"] = "report.html"
         save(run, "report.json", report)
         return report
     raise ValueError("Unknown coordinator operation")

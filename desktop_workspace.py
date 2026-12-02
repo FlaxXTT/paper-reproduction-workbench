@@ -12,7 +12,9 @@ from live_adapters import PROMPT_CATALOG
 
 
 ROOT = Path(__file__).resolve().parent
-SAVED_WORKSPACE = ROOT / "state" / "desktop" / "workspace.json"
+from portable_runtime import state_path
+
+SAVED_WORKSPACE = state_path(ROOT / "state" / "desktop") / "workspace.json"
 N8N_FILE = ROOT / "paper-reproduction.n8n.json"
 COORDINATOR = "http://127.0.0.1:5689"
 INTAKE_NODES = ("运行合成演示", "载入合成 PDF", "接收论文 PDF", "读取 PDF 与运行模式", "登记运行与归档 PDF")
@@ -72,7 +74,7 @@ STAGES = [
           "将终审意见分别发回三路审计，经仲裁后交给同一个复现工作区。", 920, 540,
           prompts=("audit_feedback", "method", "experiment", "result", "judge")),
     stage("report", "保存复现报告", "报告与证据", "输出", "shippingbox",
-          "写出最终状态、指标对比和证据路径。", 1140, 540, ()),
+          "生成离线 report.html 原文/复现图表对照，以及 report.json 裁决与证据索引。", 1140, 540, ()),
     stage("skill", "", "Skill", "扩展", "book.closed",
           "读取标准 SKILL.md，将正文追加到绑定角色的提示词。", 260, 705, ()),
     stage("hook", "", "Hook", "扩展", "bolt",

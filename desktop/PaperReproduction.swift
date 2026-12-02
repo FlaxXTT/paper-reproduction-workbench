@@ -416,6 +416,9 @@ struct RunReportView: View {
                 Divider()
                 Button("打开证据目录") { model.revealResult() }
                 if model.result != nil {
+                    if FileManager.default.fileExists(atPath: directory.appendingPathComponent("report.html").path) {
+                        Button("打开图表对照 HTML") { NSWorkspace.shared.open(directory.appendingPathComponent("report.html")) }
+                    }
                     Button("打开 report.json") { NSWorkspace.shared.open(directory.appendingPathComponent("report.json")) }
                 }
                 if !model.traces.isEmpty {

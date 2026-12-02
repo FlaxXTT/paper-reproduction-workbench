@@ -11,9 +11,10 @@ const { Server } = await sdk("server");
 const { StdioServerTransport } = await sdk("server/stdio.js");
 const { ListToolsRequestSchema, CallToolRequestSchema } = await sdk("types.js");
 const command = fileURLToPath(new URL("../agent_control.py", import.meta.url));
-const venv = fileURLToPath(new URL("../.venv/bin/python3", import.meta.url));
+const windows = process.platform === "win32";
+const venv = fileURLToPath(new URL(windows ? "../.venv/Scripts/python.exe" : "../.venv/bin/python3", import.meta.url));
 const local = join(homedir(), ".local/bin/python3");
-const python = existsSync(venv) ? venv : (existsSync(local) ? local : "python3");
+const python = existsSync(venv) ? venv : (!windows && existsSync(local) ? local : (windows ? "python" : "python3"));
 const run = { run_id: { type: "string", pattern: "^[a-f0-9]{32}$" } };
 
 function tool(name, description, properties = {}, required = []) {
@@ -37,7 +38,7 @@ const tools = [
 
 function execute(name, args) {
   return new Promise((resolve) => {
-    const child = spawn(python, [command, name], { stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(python, ["-X", "utf8", command, name], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
     let output = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {

@@ -1,0 +1,19 @@
+{
+  "name": "paper-workbench",
+  "interface": {
+    "displayName": "Paper Reproduction Workbench"
+  },
+  "plugins": [
+    {
+      "name": "paper-reproduction",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "category": "Research",
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "paper-workbench",
+  "owner": {
+    "name": "FlaxXTT"
+  },
+  "plugins": [
+    {
+      "name": "paper-reproduction",
+      "source": "./",
+      "description": "Run masked paper reproduction, independent replay and evidence review, then deliver an offline comparison HTML.",
+      "version": "1.7.0"
+    }
+  ],
+  "metadata": {
+    "description": "Agent-hosted reproduction workflow and offline figure comparison reports."
+  }
+}
