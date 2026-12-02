@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 PROVIDERS = ("api", "codex", "claude", "antigravity", "opencode", "bridge")
-ROLE_NAMES = ("search", "method", "experiment", "result", "skeptic", "triage", "judge", "final", "runner")
+ROLE_NAMES = ("goals", "search", "method", "experiment", "result", "skeptic", "triage", "judge", "final", "runner")
 SESSION_REQUIRED = {"runner": "persistent"}
 BINARIES = {"codex": "codex", "claude": "claude", "antigravity": "agy", "opencode": "opencode"}
 MAX_OUTPUT = 512 * 1024

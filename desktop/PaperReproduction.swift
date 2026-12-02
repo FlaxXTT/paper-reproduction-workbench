@@ -33,6 +33,11 @@ struct Report: Decodable {
         let method: String?
         let assertions: [String: Assertion]?
     }
+    struct CIStop: Decodable {
+        let cause: String?
+        let next_check: String?
+    }
+    let ci_stop: CIStop?
     struct Review: Decodable {
         let approved: Bool?
         let feedback: [String]
@@ -390,6 +395,11 @@ struct RunReportView: View {
                 Label(success ? "\(verdict) · 第 \(report.round) 轮" : "待人工复核 · 第 \(report.round) 轮",
                       systemImage: success ? "checkmark.seal" : "exclamationmark.circle")
                     .font(.headline).foregroundStyle(success ? Color.green : Color.orange)
+                if let stop = report.ci_stop {
+                    Text("连续两轮 CI 失败，已停止自动重试。").font(.headline)
+                    Text(stop.cause ?? "诊断未返回可用结果，请查看报告中的失败断言。")
+                    if let next = stop.next_check { Text(next) }
+                }
                 checks(report.comparison, review: report.review)
                 adversarialActions(report.adversarial_actions)
                 if let earlier = report.rounds?.filter({ $0.round < report.round }), !earlier.isEmpty {

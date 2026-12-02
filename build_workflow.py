@@ -59,14 +59,10 @@ upload = node("读取 PDF 与运行模式", "code", (200, 350), {"jsCode": """
 const item = $input.first();
 const body = item.json.body ?? {};
 if (body.mode === 'demo') return [{ json: { mode: 'demo' } }];
- if (body.mode !== 'live' || !body.acceptance_plan) throw new Error('真实运行须提交 mode=live 和 acceptance_plan');
-if (typeof body.pdf_base64 === 'string') {
-   return [{ json: { mode: 'live', pdf_base64: body.pdf_base64, acceptance_plan: body.acceptance_plan } }];
+if (body.mode !== 'live' || !body.acceptance_plan || !Array.isArray(body.materials)) {
+  throw new Error('真实运行须提交 mode=live、materials 和 acceptance_plan');
 }
-const key = Object.keys(item.binary ?? {})[0];
-if (!key) throw new Error('请以 paper 文件字段上传 PDF，或提供 pdf_base64');
-const pdf = await this.helpers.getBinaryDataBuffer(0, key);
- return [{ json: { mode: 'live', pdf_base64: pdf.toString('base64'), acceptance_plan: body.acceptance_plan } }];
+return [{json: {mode: 'live', materials: body.materials, acceptance_plan: body.acceptance_plan}}];
 """.strip()}, version=2)
 
 stage = http("登记运行与归档 PDF", "/intake", 420)
@@ -107,11 +103,11 @@ connect(approved, retry, 1)
 connect(retry, report, 1)
 
 note("入口说明", -70, -100, 420, 520,
-     "## 1 · 论文入口\n上方手动运行使用合成 PDF。真实入口接收 PDF，默认未启用。", 7)
+     "## 1 · 论文入口\n上方手动运行使用合成 PDF。真实入口接收 Markdown/LaTeX 材料和独立验收计划。", 7)
 note("预处理说明", 360, 20, 820, 350,
-     "## 2 · 预处理与检索\n归档原件 → 文档解析 → 搜索参考仓库 → 提取复现目标", 7)
+     "## 2 · 预处理与检索\n归档原件 → 文档解析 → 准备目标 → 从论文提取并锁定 limits", 7)
 note("并发说明", 1210, 20, 830, 350,
-     "## 3 · 复现与并发审计\n四个投递节点立即返回。协调服务异步运行，三路审计分别读取同一轮候选。", 7)
+     "## 3 · 复现与并发审计\n四个投递节点立即返回。独立复算和全部 limits 通过后，三路模型分别审查本轮候选；CI 失败自动退回。", 7)
 note("汇合说明", 2080, 20, 580, 570,
      "## 4 · 等待与汇合\n按运行 ID、轮次和角色收齐证据。任务失败进入失败分支。", 7)
 note("终审说明", 2690, -45, 1350, 805,

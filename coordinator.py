@@ -1,5 +1,6 @@
 """Loopback job coordinator shared by the desktop and n8n workflows."""
 
+import fcntl
 import base64
 import concurrent.futures
 import json
@@ -17,6 +18,7 @@ from adversarial_review import ROLES as ADVERSARIAL_ROLES, findings as skeptical
 from agent_routes import bridge_url, call_bridge, call_cli, configured, validate_native
 from blind_paper import blind_execution_plan, blind_targets, methods_view, safe_repairs
 from live_adapters import MODELS, ask, model_config, model_instructions, parse, search, web_search
+from paper_limits import compile_limits, evaluate_limits, figure_notes, short_text
 from paper_materials import DEMO_SOURCE, decode_files, normalize
 from reproduction_evidence import (
     active_findings, code_snapshot, demo_assertions, demo_plan, describe_case, digest, evidence_ref,
@@ -82,6 +84,10 @@ def save(run, name, value):
 
 
 def demo(role, data):
+    if role == "final" and data.get("phase") == "ci_diagnosis":
+        first = data["failed_rounds"][-1]["failures"][0]["id"]
+        return {"cause": f"连续两轮 CI 失败，本轮仍有断言 {first} 未通过。",
+                "next_check": "核对失败断言对应的输入与复算记录。"}
     if role == "parse":
         return {"title": "Synthetic Mean Reproduction",
                 "markdown": "# Synthetic Mean Reproduction\nMean of [2, 4, 6] is 4.",
@@ -89,7 +95,8 @@ def demo(role, data):
     if role == "search":
         return {"repositories": [], "notes": "Synthetic fixture has no external repositories"}
     if role == "goals":
-        return public_goals(demo_plan(None))
+        return {"limits": [{"target": "mean", "measure": "metric", "min": 4, "max": 4,
+                            "quote": "Mean of [2, 4, 6] is 4."}]}
     if role == "runner":
         time.sleep(0.35)
         previous = data.get("previous_execution") or {}
@@ -176,6 +183,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def invoke(role, data, mode):
+    if (role in REVIEW_ROLES and data.get("round", 1) > 1 and "previous_review" not in data
+            and data.get("phase") != "ci_diagnosis"):
+        previous = comparisons_previous(data["run_id"], data["round"])
+        data = {**data, "prior_conclusions": compact_issues(previous["issues"])}
     if mode == "demo":
         return demo(role, data)
     if mode != "live":
@@ -217,6 +228,8 @@ def invoke(role, data, mode):
         data = {**data, "instructions": model_instructions(role, data, WORKSPACE_PROMPTS, skills)}
     if role == "runner" and (model := route["model"] or os.environ.get("PAPER_RUNNER_MODEL")):
         data = {**data, "model": model}
+    if role in REVIEW_ROLES:
+        data = {**data, "context": {"mode": "fresh", "request_id": uuid.uuid4().hex}}
     request = urllib.request.Request(url, json.dumps(data).encode(), headers, method="POST")
     with opener.open(request, timeout=900 if role in ("runner", "verifier") else 120) as response:
         raw = response.read(MAX_BYTES + 1)
@@ -340,7 +353,7 @@ def intake(data, material_files=None):
         blind_execution_plan(plan)
         verifier_endpoint()
         for role in ROLES:
-            if role == "goals" or (role == "parse" and structured):
+            if role == "parse" and structured:
                 continue
             route = configured(role, AGENT_ROUTES)
             if route["provider"] != "api":
@@ -375,7 +388,7 @@ def intake(data, material_files=None):
     if masked:
         save(run, "methods-only.json", masked_paper)
     save(run, "request.json", {"mode": mode, "profile": profile, "structured": structured,
-                              "acceptance_plan_sha256": json_digest(plan),
+                              "limits_version": 1, "acceptance_plan_sha256": json_digest(plan),
                               "input_visibility": "methods_only" if masked else "full"})
     return {"run_id": run, "round": 1, "mode": mode, "max_rounds": 3}
 
@@ -384,8 +397,12 @@ def comparisons_previous(run, number):
     if number == 1:
         return None
     previous = load(run, f"feedback-{number - 1}.json")
-    return {"round": number - 1, "issues": previous["issues"],
-            "prior_comparison": load(run, f"comparison-{number - 1}.json")}
+    return {"round": number - 1, "issues": previous["issues"]}
+
+
+def compact_issues(issues):
+    return [{"id": issue["id"], "finding": issue["finding"][:240],
+             **({"assertion": issue["assertion"]} if issue.get("assertion") else {})} for issue in issues]
 
 
 def compare_execution(run, number, mode, plan, candidate, request):
@@ -449,6 +466,10 @@ def run_candidate(run, number, mode, request, plan):
         candidate = restore_claim_ids(candidate, plan)
     save(run, f"candidate-{number}.json", candidate)
     comparison = compare_execution(run, number, mode, plan, candidate, request)
+    limits = load(run, "limits.json")
+    if json_digest(limits) != load(run, "request.json").get("limits_sha256"):
+        raise ValueError("论文 limits 已更改，请重新开始运行。")
+    evaluate_limits(limits, comparison, candidate, load(run, f"replay-{number}.json") if mode == "live" else None, number)
     comparison["evidence_sha256"] = {f"candidate-{number}.json": json_digest(candidate)}
     if mode == "live":
         name = f"replay-{number}.json"
@@ -509,12 +530,57 @@ def adversarial_review(run, scope, mode, paper, goals, candidate):
     return actionable
 
 
+def failure_summary(run, number):
+    comparison = checked_comparison(run, number)
+    failed = [item for item in comparison["assertions"].values() if not item["passed"]]
+    # Keep both paper-specific limits and independent execution failures in the packet.
+    failed.sort(key=lambda item: not item["id"].startswith("limit:"))
+    selected = failed[:8]
+    if len(failed) > 8 and all(item["id"].startswith("limit:") for item in selected):
+        selected[-1] = failed[-1]
+    summary = []
+    for item in selected:
+        observed = item.get("observed")
+        if isinstance(observed, dict):
+            observed = {key: value for key, value in observed.items() if key != "diff"}
+        preview = json.dumps(observed, ensure_ascii=False)[:240]
+        summary.append({"id": item["id"], "requirement": item["requirement"][:200], "observed": preview})
+    return {"round": number, "failure_count": len(failed), "failures": summary}
+
+
+def diagnose_and_stop(run, number, mode):
+    directory = STATE / run
+    with (directory / "ci-diagnosis.lock").open("a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        if (directory / "ci-stop.json").exists():
+            return load(run, "ci-stop.json")
+        history = [failure_summary(run, n) for n in (number - 1, number)]
+        stop = {"round": number, "reason": "consecutive_ci_failures", "status": "diagnosis_unavailable",
+                "failed_rounds": history}
+        # Reserve the one call durably before dispatch, including across a process restart.
+        save(run, "ci-stop.json", stop)
+        try:
+            reply = invoke("final", {"run_id": run, "round": number, "phase": "ci_diagnosis",
+                                     "failed_rounds": history}, mode)
+            if not isinstance(reply, dict) or not all(short_text(reply.get(k)) for k in ("cause", "next_check")):
+                raise ValueError("Invalid diagnosis")
+            stop.update(status="diagnosed", cause=reply["cause"], next_check=reply["next_check"])
+        except Exception as exc:
+            stop["error_type"] = type(exc).__name__
+        save(run, "ci-stop.json", stop)
+        return stop
+
+
 def dispatch(path, data):
     if path == "/intake":
         return intake(data)
     run, attempt = data.get("run_id"), data.get("round")
     if not isinstance(run, str) or not re.fullmatch(r"[a-f0-9]{32}", run) or type(attempt) is not int or not 1 <= attempt <= 3:
         raise ValueError("Invalid run or round")
+    if (STATE / run / "ci-stop.json").exists():
+        stop = load(run, "ci-stop.json")
+        if path not in ("/final", "/report", "/poll") or attempt != stop["round"]:
+            raise ValueError("连续两轮 CI 失败，已停止自动重试。")
     request = load(run, "request.json")
     mode = request["mode"]
     if not request.get("acceptance_plan_sha256"):
@@ -522,7 +588,12 @@ def dispatch(path, data):
     plan = load(run, "acceptance-plan.json")
     if request["acceptance_plan_sha256"] != json_digest(plan):
         raise ValueError("验收计划在运行开始后发生了修改。")
-    parallel_design_review = mode == "live" and request.get("profile") == "desktop"
+    if request.get("limits_version") != 1:
+        raise ValueError("此历史运行未锁定论文 limits，请重新开始新运行。")
+    if path not in ("/parse", "/search", "/goals") and not request.get("limits_sha256"):
+        raise ValueError("须先生成并锁定论文 limits。")
+    if request.get("limits_sha256") and request["limits_sha256"] != json_digest(load(run, "limits.json")):
+        raise ValueError("锁定的论文 limits 已更改。")
     masked = mode == "live" and request.get("input_visibility") == "methods_only"
     scope = {"run_id": run, "round": attempt}
     if path == "/parse":
@@ -541,6 +612,19 @@ def dispatch(path, data):
         role = path[1:]
         if role == "goals":
             result = public_goals(plan)
+            with (STATE / run / "limits.lock").open("a") as guard:
+                fcntl.flock(guard, fcntl.LOCK_EX)
+                request = load(run, "request.json")
+                if not request.get("limits_sha256"):
+                    extracted = invoke("goals", {**scope, "paper": paper, "goals": result}, mode)
+                    figures = [fig["file"] for fig in paper["figures"] if "file" in fig]
+                    limits = compile_limits(extracted, paper["markdown"], plan, figures)
+                    notes = figure_notes(extracted, figures, limits)
+                    save(run, "figure-notes.json", notes)
+                    save(run, "limits.json", limits)
+                    save(run, "request.json", {**request, "limits_sha256": json_digest(limits)})
+            if (STATE / run / "figure-notes.json").exists():
+                result["figure_notes"] = load(run, "figure-notes.json")
         elif masked:
             result = {"repositories": [], "deferred_until_reveal": True}
         else:
@@ -577,9 +661,6 @@ def dispatch(path, data):
         role = path.rsplit("/", 1)[1]
         def audit():
             materials = {**scope, "paper": paper, "goals": goals}
-            if parallel_design_review and attempt == 1 and not masked:
-                preliminary = audit_note(role, {**materials, "phase": "design"}, mode)
-                save(run, f"design-{attempt}-{role}.json", preliminary)
             for _ in range(MAX_POLLS):
                 runner = job(run, attempt, "runner")
                 if runner and runner[0] == "error":
@@ -587,6 +668,8 @@ def dispatch(path, data):
                 if runner and runner[0] == "done":
                     if masked:
                         load(run, f"reveal-{attempt}.json")
+                    if not checked_comparison(run, attempt)["passed"]:
+                        return {"skipped": "ci_failed", "findings": [], "issues": [], "citations": []}
                     return audit_note(role, audit_inputs(run, attempt, materials, runner[1]), mode)
                 time.sleep(1)
             raise TimeoutError("Runner did not produce a candidate")
@@ -597,10 +680,12 @@ def dispatch(path, data):
         if failures:
             save(run, f"failures-{attempt}.json", failures)
             return {**scope, "ready": True, "failed": True, "failures": failures}
-        return {**scope, "ready": all(v and v[0] == "done" for v in results.values()), "failed": False}
+        ready = all(v and v[0] == "done" for v in results.values())
+        return {**scope, "ready": ready, "failed": False,
+                "ci_passed": checked_comparison(run, attempt)["passed"] if ready else None}
     candidate = finished(run, attempt, "runner")
     opinions = [finished(run, attempt, role) for role in AUDITORS]
-    comparison = load(run, f"comparison-{attempt}.json")
+    comparison = checked_comparison(run, attempt)
     prior = comparisons_previous(run, attempt)
     previous_issues = prior["issues"] if prior else []
     artifacts = candidate.get("artifacts")
@@ -617,6 +702,11 @@ def dispatch(path, data):
         # Existing and exported graphs that jump straight to /judge still use the pair.
         name = f"adversarial-actionable-{attempt}.json"
         job_key = (run, attempt, "adversarial")
+        if not comparison["passed"]:
+            save(run, name, {"issues": [], "skipped": "ci_failed"})
+            if path == "/judge":
+                save(run, f"judgment-{attempt}.json", {"skipped": "ci_failed"})
+            return scope
         submit(*job_key, lambda: adversarial_review(run, scope, mode, paper, goals, candidate))
         with LOCK:
             future = PENDING.get(job_key)
@@ -642,17 +732,13 @@ def dispatch(path, data):
         replay = load(run, f"replay-{attempt}.json") if mode == "live" else None
         if replay and isinstance(replay.get("artifacts"), dict):
             replay["artifacts"] = {key: value for key, value in replay["artifacts"].items() if key != "code"}
-        if masked and attempt == 1 and load(run, "search.json").get("deferred_until_reveal"):
+        if comparison["passed"] and masked and load(run, "search.json").get("deferred_until_reveal"):
             post_reveal_search(run, scope, paper, mode)
         materials = {**scope, "paper": paper, "goals": goals,
                      "repositories": load(run, "search.json"), "candidate": candidate,
                      "opinions": dict(zip(AUDITORS, opinions)), "judgment": judgment,
                       "comparison": comparison,
-                       "previous_review": prior, "replay": replay, "adversarial_actions": actions}
-        if parallel_design_review and not masked:
-            materials["design_opinions"] = {
-                role: load(run, f"design-1-{role}.json") for role in AUDITORS
-            }
+                       "previous_review": {"round": attempt - 1, "issues": compact_issues(previous_issues)} if prior else None, "replay": replay, "adversarial_actions": actions}
         findings, unsupported = [], []
         if mode == "live":
             directory = STATE / run
@@ -664,7 +750,8 @@ def dispatch(path, data):
         findings.extend({"role": "triage", **item} for item in actions)
         materials["open_audit_findings"] = findings
         materials["unsupported_audit_findings"] = unsupported
-        result = invoke("final", materials, mode)
+        result = (invoke("final", materials, mode) if comparison["passed"] else
+                  {"approved": False, "feedback": [], "skipped": "ci_failed"})
         retests = preflight_verdict(STATE / run, result, comparison, previous_issues, attempt)
         result["model_approved"] = result["approved"]
         result["retests"] = retests
@@ -672,9 +759,11 @@ def dispatch(path, data):
         result["approved"] = result["approved"] and comparison["passed"] and not (findings or unsupported) and all(
             check["passed"] for check in retests
         )
+        if not comparison["passed"] and attempt >= 2 and not checked_comparison(run, attempt - 1)["passed"]:
+            result["ci_stop"] = diagnose_and_stop(run, attempt, mode)
         save(run, f"final-{attempt}.json", result)
         return {**scope, "approved": result["approved"],
-                "retry": attempt < 3, "comparison": comparison}
+                "retry": attempt < 3 and "ci_stop" not in result, "comparison": comparison}
     final = load(run, f"final-{attempt}.json")
     if path == "/feedback":
         checked_comparison(run, attempt)
@@ -683,14 +772,18 @@ def dispatch(path, data):
         def discuss(role):
             context = audit_inputs(run, attempt, {**scope, "paper": paper, "goals": goals}, candidate)
             return audit_note(role, {**context, "final_feedback": final["feedback"]}, mode)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-            discussion = list(pool.map(discuss, AUDITORS))
+        discussion = []
+        if comparison["passed"]:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                discussion = list(pool.map(discuss, AUDITORS))
         notes = [{"role": role, **note} for role, note in zip(AUDITORS, discussion)]
         save(run, f"discussion-{attempt}.json", notes)
         issues = revisions(comparison, final, previous_issues)
-        feedback = {**invoke("judge", {**arbiter, "opinions": notes, "required_retests": issues,
-                                       "adversarial_actions": actions}, mode),
-                    "issues": issues}
+        feedback = {"issues": issues}
+        if comparison["passed"]:
+            changes = invoke("judge", {**arbiter, "opinions": notes, "required_retests": compact_issues(issues),
+                                       "adversarial_actions": actions}, mode)
+            feedback = {**changes, "issues": issues}
         if mode == "demo":
             observations = comparison["assertions"]["mean:inputs"]["observed"]
             feedback["input_changes"] = {"remove": observations["unexpected"], "add": observations["missing"]}
@@ -707,11 +800,15 @@ def dispatch(path, data):
         report = {**scope, "mode": mode,
                   "status": "passed" if final["approved"] and comparison["passed"] else "needs_review",
                   "comparison": comparison, "review": final, "judgment": judgment,
-                  "candidate": candidate, "rounds": rounds, "adversarial_actions": actions,
+                  "candidate": candidate, "rounds": rounds, "limits": load(run, "limits.json"), "adversarial_actions": actions,
                   "acceptance_plan_sha256": json_digest(plan), "execution_visibility": "methods_only" if masked else "full",
                   "reveal_receipts": [load(run, f"reveal-{number}.json") for number in range(1, attempt + 1)] if masked else [],
                   "verified_claims": [check["id"] for check in comparison["checks"]]
                   if mode == "live" and final["approved"] and comparison["passed"] else []}
+        if (STATE / run / "figure-notes.json").exists():
+            report["figure_notes"] = load(run, "figure-notes.json")
+        if "ci_stop" in final:
+            report["ci_stop"] = final["ci_stop"]
         save(run, "report.json", report)
         return report
     raise ValueError("Unknown coordinator operation")

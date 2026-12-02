@@ -1302,7 +1302,7 @@ private struct CanvasPromptEditor: View {
             .controlSize(.small)
             if let definition = studio.definitions[studio.prompt] {
                 let role = studio.prompt
-                if ["search", "method", "experiment", "result", "skeptic", "triage", "judge", "final", "runner"].contains(role) {
+                if ["goals", "search", "method", "experiment", "result", "skeptic", "triage", "judge", "final", "runner"].contains(role) {
                     routeControls(role)
                 }
                 Text(definition.context).font(.caption).foregroundStyle(.secondary).lineLimit(2)

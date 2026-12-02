@@ -52,7 +52,7 @@
         350
       ],
       "parameters": {
-        "jsCode": "const item = $input.first();\nconst body = item.json.body ?? {};\nif (body.mode === 'demo') return [{ json: { mode: 'demo' } }];\n if (body.mode !== 'live' || !body.acceptance_plan) throw new Error('真实运行须提交 mode=live 和 acceptance_plan');\nif (typeof body.pdf_base64 === 'string') {\n   return [{ json: { mode: 'live', pdf_base64: body.pdf_base64, acceptance_plan: body.acceptance_plan } }];\n}\nconst key = Object.keys(item.binary ?? {})[0];\nif (!key) throw new Error('请以 paper 文件字段上传 PDF，或提供 pdf_base64');\nconst pdf = await this.helpers.getBinaryDataBuffer(0, key);\n return [{ json: { mode: 'live', pdf_base64: pdf.toString('base64'), acceptance_plan: body.acceptance_plan } }];"
+        "jsCode": "const item = $input.first();\nconst body = item.json.body ?? {};\nif (body.mode === 'demo') return [{ json: { mode: 'demo' } }];\nif (body.mode !== 'live' || !body.acceptance_plan || !Array.isArray(body.materials)) {\n  throw new Error('真实运行须提交 mode=live、materials 和 acceptance_plan');\n}\nreturn [{json: {mode: 'live', materials: body.materials, acceptance_plan: body.acceptance_plan}}];"
       },
       "typeVersion": 2,
       "id": "fa5191f4-5ff6-5b23-a268-236cdd5cd00a"
@@ -478,7 +478,7 @@
         -100
       ],
       "parameters": {
-        "content": "## 1 · 论文入口\n上方手动运行使用合成 PDF。真实入口接收 PDF，默认未启用。",
+        "content": "## 1 · 论文入口\n上方手动运行使用合成 PDF。真实入口接收 Markdown/LaTeX 材料和独立验收计划。",
         "width": 420,
         "height": 520,
         "color": 7
@@ -494,7 +494,7 @@
         20
       ],
       "parameters": {
-        "content": "## 2 · 预处理与检索\n归档原件 → 文档解析 → 搜索参考仓库 → 提取复现目标",
+        "content": "## 2 · 预处理与检索\n归档原件 → 文档解析 → 准备目标 → 从论文提取并锁定 limits",
         "width": 820,
         "height": 350,
         "color": 7
@@ -510,7 +510,7 @@
         20
       ],
       "parameters": {
-        "content": "## 3 · 复现与并发审计\n四个投递节点立即返回。协调服务异步运行，三路审计分别读取同一轮候选。",
+        "content": "## 3 · 复现与并发审计\n四个投递节点立即返回。独立复算和全部 limits 通过后，三路模型分别审查本轮候选；CI 失败自动退回。",
         "width": 830,
         "height": 350,
         "color": 7

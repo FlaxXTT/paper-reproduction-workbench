@@ -33,7 +33,7 @@ CONFIG = Path.home() / ".config" / "paper-reproduction" / "config.json"
 PROGRESS = {
     "/parse": "材料已在入口归档",
     "/search": "已准备代码检索",
-    "/goals": "已锁定验收计划与论文主张",
+    "/goals": "已生成并锁定论文 limits",
     "/runner": "已投递云端复现",
     "/audit/method": "已投递方法审计",
     "/audit/experiment": "已投递实验审计",
@@ -149,12 +149,13 @@ def run_n8n(scope, workspace, extensions_enabled):
                         message = "代码检索推迟到候选归档揭盲后"
                     emit("progress", text=message, round=attempt, node=self.node_id)
                 if self.path == "/final":
-                    emit("progress", text="终审通过" if value["approved"] else "终审未通过",
+                    emit("progress", text=("CI 未通过，已跳过模型评审" if not value["comparison"]["passed"]
+                                          else "终审通过" if value["approved"] else "终审未通过"),
                          round=value["round"], node=self.node_id)
                 if self.path == "/poll" and value.get("failed"):
                     type(self).failure = "复现或审计任务失败；请查看运行目录中的证据。"
                 elif self.path == "/poll" and value.get("ready"):
-                    emit("progress", text="已收齐候选与三份审计意见", round=value["round"], node=self.node_id)
+                    emit("progress", text="已收齐候选与三份审计意见" if value["ci_passed"] else "CI 已打回候选", round=value["round"], node=self.node_id)
                 if self.path == "/report":
                     emit("progress", text="已写出报告与证据索引", round=value["round"], node=self.node_id)
             super().send_json(status, value)

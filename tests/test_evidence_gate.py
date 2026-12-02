@@ -65,12 +65,64 @@ class WorkflowEvidenceTests(unittest.TestCase):
             feedback = self.step("/feedback", scope)
         self.assertFalse(verdict["approved"])
         run = scope["run_id"]
-        notes = workflow.finished(run, 1, "method")["findings"]
-        self.assertIn("Missing locked input values: [2, 4].", notes)
-        self.assertIn("Unexpected input values: [0, 3].", notes)
-        self.assertNotIn("Missing locked input values: [6].", notes)
+        self.assertEqual(workflow.finished(run, 1, "method")["skipped"], "ci_failed")
+        self.assertEqual(verdict["comparison"]["assertions"]["mean:inputs"]["observed"],
+                         {"missing": [2, 4], "unexpected": [0, 3], "inputs": [0, 3, 6]})
         self.assertEqual(feedback["round"], 2)
         self.assertEqual(workflow.load(run, "feedback-1.json")["input_changes"], {"remove": [0, 3], "add": [2, 4]})
+
+    def test_extra_limit_can_independently_block_all_reviews(self):
+        original = workflow.demo
+        scope = workflow.intake({"mode": "demo", "profile": "desktop"})
+        self.step("/search", scope)
+        calls = []
+
+        def variant(role, data):
+            calls.append(role)
+            result = original(role, data)
+            if role == "goals":
+                result["limits"].append({"target": "mean", "measure": "sample_count", "min": 4,
+                                         "max": None, "quote": "Mean of [2, 4, 6] is 4."})
+            elif role == "runner":
+                result["artifacts"]["inputs"] = [2, 4, 6]
+                result["metrics"]["mean"] = 4
+            return result
+
+        with patch.object(workflow, "demo", variant):
+            self.step("/goals", scope)
+            self.step("/goals", scope)
+            verdict = self.advance(scope)
+            self.step("/feedback", scope)
+        self.assertEqual(calls, ["goals", "runner"])
+        failed = [key for key, check in verdict["comparison"]["assertions"].items() if not check["passed"]]
+        self.assertEqual(failed, ["limit:2"])
+        self.assertFalse(verdict["approved"])
+        workflow.save(scope["run_id"], "limits.json", [])
+        with self.assertRaisesRegex(ValueError, "limits"):
+            self.step("/goals", scope)
+
+    def test_diagnosis_failure_stops_once_across_redelivery(self):
+        scope = self.start_demo()
+        self.advance(scope)
+        retry = self.step("/feedback", scope)
+        original = workflow.demo
+        calls = []
+
+        def adapter(role, data):
+            if data.get("phase") == "ci_diagnosis":
+                calls.append(role)
+                raise TimeoutError()
+            return original(role, {**data, "feedback": None} if role == "runner" else data)
+
+        with patch.object(workflow, "demo", adapter):
+            self.assertFalse(self.advance(retry)["retry"])
+            self.assertFalse(self.step("/final", retry)["retry"])
+            for path in ("/feedback", "/runner"):
+                with self.assertRaisesRegex(ValueError, "停止"):
+                    self.step(path, retry)
+            report = self.step("/report", retry)
+        self.assertEqual(calls, ["final"])
+        self.assertEqual(report["ci_stop"]["status"], "diagnosis_unavailable")
 
     def test_missing_feedback_does_not_fix_runner(self):
         scope = self.start_demo()
@@ -142,7 +194,7 @@ class WorkflowEvidenceTests(unittest.TestCase):
         plan["targets"][0]["protocol"] = "PRIVATE_PROTOCOL_SECRET"
         services = {"PAPER_ENABLE_LIVE": "1", "PAPER_RUNNER_URL": "http://127.0.0.1:19001/run",
                     "PAPER_VERIFIER_URL": "http://127.0.0.1:19002/replay"}
-        for role in ("search", "method", "experiment", "result", "skeptic", "triage", "judge", "final"):
+        for role in ("goals", "search", "method", "experiment", "result", "skeptic", "triage", "judge", "final"):
             services[f"PAPER_{role.upper()}_URL"] = "http://127.0.0.1:19003/" + role
         self.maxDiff = None
         candidate_request = {}
@@ -150,6 +202,11 @@ class WorkflowEvidenceTests(unittest.TestCase):
         calls = []
 
         def adapt(role, data, mode):
+            if role == "goals":
+                return {"limits": [{"target": "mean", "measure": "metric", "min": 4, "max": 4,
+                                    "quote": "an arithmetic mean of 4"}]}
+            if role in workflow.REVIEW_ROLES:
+                self.assertGreater(data["round"], 1)
             if role == "search":
                 self.assertTrue(candidate_request)
                 self.assertIn("RESULT_SECRET", data["paper"]["markdown"])
@@ -185,14 +242,6 @@ class WorkflowEvidenceTests(unittest.TestCase):
                 self.assertIn("RESULT_SECRET", data["paper"]["markdown"])
                 self.assertNotIn("previous_review", data)
                 issues = []
-                if role == "method" and data.get("phase") != "design" and data["round"] == 1:
-                    issues = [{
-                        "target_id": "mean", "location": "row c",
-                        "finding": "The candidate changed the locked input for row c.",
-                        "action": "Read row c from the locked dataset, then compare raw rows.",
-                        "source": {"file": "acceptance-plan.json", "pointer": "/targets/0/samples/c"},
-                        "evidence": {"file": "candidate-1.json", "pointer": "/artifacts/rows/mean/c"},
-                    }]
                 return {"findings": [], "citations": [], "issues": issues}
             if role == "skeptic":
                 calls.append((role, data["round"]))
@@ -211,15 +260,15 @@ class WorkflowEvidenceTests(unittest.TestCase):
                         "target_id": None, "location": "row c", "finding": "Verify study-wide use of the fixed dataset.",
                         "action": "Compare row c with the locked sample value.",
                         "source": {"file": "acceptance-plan.json", "pointer": "/targets/0/samples/c"},
-                        "evidence": {"file": "candidate-1.json", "pointer": "/artifacts/rows/mean/c"}}
+                        "evidence": {"file": f"candidate-{data['round']}.json", "pointer": "/artifacts/rows/mean/c"}}
                 dismissed = {"id": "S02", "verdict": "dismiss", "reason": "The updated dataset use is consistent."}
                 return {"decisions": [{"id": "S01", "verdict": "dismiss", "reason": "DISMISSED: purely presentational."},
-                                      kept if data["round"] == 1 else dismissed]}
+                                      kept if data["round"] == 2 else dismissed]}
             if role == "judge":
                 self.assertNotIn("skeptical_observations", data)
                 self.assertNotIn("RAW:", str(data))
                 self.assertNotIn("DISMISSED:", str(data))
-                self.assertEqual(len(data["adversarial_actions"]), int(data["round"] == 1))
+                self.assertEqual(len(data["adversarial_actions"]), int(data["round"] == 2))
                 return {"changes": ["Read the pinned data."], "citations": []}
             if role == "final":
                 self.assertNotIn("RAW:", str(data))
@@ -228,7 +277,7 @@ class WorkflowEvidenceTests(unittest.TestCase):
                 final_input.update(copy.deepcopy(data))
                 rows = data["previous_review"]["issues"] if data["previous_review"] else []
                 resolutions = [{"id": row["id"], "resolved": True, "explanation": "Fresh row matches.",
-                                "evidence": [{"file": "replay-2.json", "pointer": "/artifacts/rows/mean/c"}]}
+                                "evidence": [{"file": f"replay-{data['round']}.json", "pointer": "/artifacts/rows/mean/c"}]}
                                for row in rows if not row.get("assertion")]
                 return {"approved": True, "feedback": [], "resolutions": resolutions}
             raise AssertionError(role)
@@ -244,17 +293,21 @@ class WorkflowEvidenceTests(unittest.TestCase):
             self.step("/goals", scope)
             self.assertFalse(self.advance(scope)["approved"])
             next_round = self.step("/feedback", scope)
+            self.assertFalse(self.advance(next_round)["approved"])
+            next_round = self.step("/feedback", next_round)
             self.assertTrue(self.advance(next_round)["approved"])
             report = self.step("/report", next_round)
         self.assertEqual(report["verified_claims"], ["mean"])
         self.assertTrue(all(row["archived_before_reveal"] for row in report["reveal_receipts"]))
-        self.assertEqual(calls, [("skeptic", 1), ("triage", 1), ("skeptic", 2), ("triage", 2)])
+        self.assertEqual(calls, [("skeptic", 2), ("triage", 2), ("skeptic", 3), ("triage", 3)])
         self.assertNotIn("RAW:", str(report))
         self.assertNotIn("DISMISSED:", str(report))
         self.assertTrue(any(issue["finding"] == "Verify study-wide use of the fixed dataset."
                             for issue in final_input["previous_review"]["issues"]))
         self.assertTrue(final_input["previous_review"]["issues"])
-        assertion = report["comparison"]["assertions"]["runner:code_change_trace"]
+        self.assertEqual(set(final_input["previous_review"]), {"round", "issues"})
+        self.assertTrue(all(set(row) <= {"id", "finding", "assertion"} for row in final_input["previous_review"]["issues"]))
+        assertion = report["rounds"][1]["comparison"]["assertions"]["runner:code_change_trace"]
         self.assertIn("+values = [2, 4, 6]", assertion["observed"]["diff"])
         self.assertTrue(all(row["passed"] for row in report["review"]["retests"]))
 

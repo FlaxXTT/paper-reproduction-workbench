@@ -75,6 +75,7 @@ class PublishedClaimTest(unittest.TestCase):
             acceptance.write_text(json.dumps(plan))
             executions = []
             reviewer_inputs = []
+            diagnoses = []
 
             def execute(data, code, *, independent, work):
                 self.assertEqual(data["execution_plan"]["command"], COMMAND)
@@ -116,6 +117,18 @@ class PublishedClaimTest(unittest.TestCase):
                     return execute(data, data["code"], independent=True, work=Path(sandbox))
 
             def models(role, data):
+                if role == "goals":
+                    return {"limits": [{"target": "dataset1_mean_y", "measure": "metric", "min": 7.45,
+                                        "max": 7.55, "quote": "7.5"}]}
+                if role == "final" and data.get("phase") == "ci_diagnosis":
+                    diagnoses.append(data)
+                    self.assertEqual(data["context"]["mode"], "fresh")
+                    self.assertEqual([r["round"] for r in data["failed_rounds"]], [1, 2])
+                    self.assertFalse({"paper", "prior_conclusions", "candidate", "previous_review"} & data.keys())
+                    return {"cause": "The sample manifest is incomplete.", "next_check": "Inspect row 11."}
+                if role in ("method", "experiment", "result", "skeptic", "triage", "judge", "final"):
+                    self.assertFalse(forge)
+                    self.assertEqual(data["round"], 2)
                 if role == "search":
                     return {"repositories": []}
                 if role in ("method", "experiment", "result"):
@@ -160,7 +173,7 @@ class PublishedClaimTest(unittest.TestCase):
             environment = {key: value for key, value in os.environ.items() if not key.startswith("PAPER_")}
             environment.update(PAPER_ENABLE_LIVE="1", PAPER_RUNNER_URL=serve(run) + "/run", PAPER_VERIFIER_URL=serve(replay) + "/replay")
             service = serve(models)
-            for role in ("search", "method", "experiment", "result", "skeptic", "triage", "judge", "final"):
+            for role in ("goals", "search", "method", "experiment", "result", "skeptic", "triage", "judge", "final"):
                 environment["PAPER_" + role.upper() + "_URL"] = service + "/" + role
             bootstrap = ("from pathlib import Path; import desktop_engine as app, sys;"
                          "app.STATE=Path(sys.argv.pop(1)); app.CONFIG=app.STATE/'no-settings'; app.main()")
@@ -171,10 +184,13 @@ class PublishedClaimTest(unittest.TestCase):
             lines = [json.loads(line) for line in result.stdout.splitlines()]
             report = lines[-1]["report"]
             self.assertFalse(report["rounds"][0]["comparison"]["assertions"]["dataset1_mean_y:samples"]["passed"])
-            self.assertEqual(len(reviewer_inputs), 2 * report["round"])
+            self.assertEqual(len(reviewer_inputs), 0 if forge else 2)
             self.assertEqual(len(executions), 2 * report["round"])
             self.assertEqual(len({name for _, independent, name, _ in executions if independent}), report["round"])
+            self.assertEqual(len(diagnoses), int(forge))
             if forge:
+                self.assertEqual(report["round"], 2)
+                self.assertEqual(report["ci_stop"]["status"], "diagnosed")
                 self.assertEqual(report["status"], "needs_review")
                 self.assertEqual(report["verified_claims"], [])
                 self.assertEqual(report["comparison"]["checks"][0]["reported"], 7.5)

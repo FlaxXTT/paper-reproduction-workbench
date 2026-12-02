@@ -11,7 +11,10 @@
 - 工作区用可读 JSON 保存：包含节点 ID、类型、名称、坐标、输出端口连线、提示词与扩展源码。支持导入、导出、另存和恢复模板。独立 n8n JSON 只包含内置节点与执行连线，仍依赖协调器；使用 Skill、Hook 或 MCP 时请分享完整工作区 JSON。带 MCP 节点的工作区仅支持完整工作区导出。
 - 运行时以 `paper-reproduction.n8n.json` 的 n8n 节点作为模板，把当前工作区编译后交由 n8n CLI 执行。报告、论文 Markdown、逐轮证据与实际运行的工作区快照在 `state/desktop/<run_id>/`。桌面应用指向构建它的仓库；如移动仓库，从新路径重新执行 `sh desktop/install.sh`。
 - 真实模式需要设置 `PAPER_ENABLE_LIVE=1`，以及下方的模型与执行器配置。全网搜索可设 `PAPER_SEARCH_MODEL` 为支持 Responses `web_search` 的模型（可单独设 `PAPER_SEARCH_MODEL_BASE_URL` 和 `PAPER_SEARCH_MODEL_API_KEY`）；也可提供 `PAPER_SEARCH_URL`，接受 `{run_id,round,paper}`，返回 `{repositories:[...]}`。仓库条目应包含 `url`、相关性分类、证据 URL 和匹配理由。`PAPER_RUNNER_MODEL` 可将请求的模型 ID 作为 `model` 传给执行器；实际选择由执行器实现。
-- 真实模式首轮在云执行器启动后，并行发出三路设计审查；每轮候选产出并完成独立复跑后，三路分别检查本轮证据。自定义审计适配器需支持 `phase=design`（此时没有 `candidate`）、普通候选审查，以及包含 `final_feedback` 的退回讨论。每次审计、仲裁和终审都是独立请求。
+- 目标提取节点执行时，配置好的 goals 模型或 Agent 读取正文和独立验收目标，生成带原文引句的 `limits.json`，随后协调器锁定其摘要。自定义 `PAPER_GOALS_URL` 返回 `{"limits":[{"target":"目标 ID","measure":"metric","min":0.90,"max":0.92,"quote":"论文原文"}]}`。上下界均包含端点，可将一侧设为 null。支持复算指标、样本数及均值目标的输入极值。
+- 每轮先执行固定验收计划和全部 limits。任一失败，协调器直接记录失败断言并生成修订项。全部通过后才调用方法、实验、结果、质疑、筛选、仲裁及终审模型。每次调用独立，终审复验旧问题时只收到 ID 和短结论。自定义审阅服务也须为每个请求创建新会话。
+- 目标节点逐张检查上传的结果图。每个图中硬门禁写明 `figure` 文件名、`panel` 和 `why`。两项可比锁定指标的差值使用 `measure=metric_gap` 和 `baseline`，计算方向为当前目标减基线。其余图中要点写入 `figure_notes`，标记为 `secondary` 或 `needs_evidence`。报告保留两类记录。
+- 第一次 CI 失败直接打回。连续两轮失败后，协调器封存运行，复用终审模型路由发起一次独立诊断（`phase=ci_diagnosis`）。自定义服务返回 `cause` 与 `next_check` 两段各至多 400 字的说明。诊断只接收最近两轮各最多八条失败摘要，内置聊天 API 将本次输出上限设为 1024 token。超时、回复无效及重投均不追加诊断调用；报告保留失败断言供人工核查。
 - **对抗审阅**：三路审计汇合后，`skeptic`（刻薄审阅，GPT‑6.2 Astra）检查论文与候选的细小及重大差异，包括与代码无关的问题；`triage`（去除牛角尖，GPT‑6.2 Sol）从独立请求重新核对每条挑刺。两者都没有历史消息。只有第二位保留并写成可执行动作的条目进入仲裁、终审、报告和下一轮修订。原始挑刺和被排除的点评只在本地留档。两位角色都不能豁免复算或替代终审。
 - 点击「模型配置」可打开本机的 `~/.config/paper-reproduction/config.json`，新建时权限为 `0600`。JSON 的 `PAPER_*` 值都是字符串（包括 `"PAPER_ENABLE_LIVE": "1"`）。
 - 「工作区 → 打开源码文件夹」可以直接修改源码：`desktop/*.swift` 是原生界面，`desktop_workspace.py` 定义节点及编译规则，`desktop_extensions.py` 处理扩展，`live_adapters.py` 维护默认提示词和模型调用。用 `/bin/sh desktop/install.sh` 重新编译并安装。
