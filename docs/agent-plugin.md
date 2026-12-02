@@ -24,7 +24,7 @@
 
 插件默认在 Windows 的 `%LOCALAPPDATA%\PaperReproductionWorkbench` 或 macOS 的 `~/Library/Application Support/PaperReproductionWorkbench` 保存运行、SQLite 状态和工作区。可通过宿主的 MCP 环境配置设置绝对路径 `PAPER_WORKBENCH_HOME`，不要指向宿主插件缓存。插件的状态与独立桌面安装默认分开；可通过 get_workflow/apply_workflow 迁移已保存的图。Windows 的可选秘密配置文件位于该状态目录的 config.json，须为当前用户持有，ACL 仅允许当前用户、管理员组或 SYSTEM。macOS 沿用原先的 0600 配置文件。不要把 token 提交到仓库。
 
-通过或达到科学停止条件后，最终节点自动写出 `report.html` 和 `report.json`。`get_report` 返回绝对路径。HTML 自包含，按同一量纲绘制原文目标、候选复算及独立复跑数据，展示逐样本比较、原图与有对应关系的复现图、方法、归档代码、限值和失败依据。已有原图或输出缺失时保留缺口。执行器异常且已创建可归档运行时输出技术失败报告。输入未获接受或在 worker 启动前取消时只有控制状态。详见[图版契约](../skills/paper-reproduction/references/plates.md)。
+通过或达到科学停止条件后，最终节点自动写出 `report.html` 和 `report.json`。`get_report` 返回绝对路径。HTML 自包含，按同一量纲绘制原文目标、候选复算及独立复跑数据，展示逐样本比较、原图与有对应关系的复现图、方法、归档代码、限值和失败依据。需要指定图或 CSV 对应关系时，在运行结束后用 pair_report_plates 按 get_report 的图表清单配对；它只更新 HTML，保留 JSON 裁决。已有原图或输出缺失时保留缺口。执行器异常且已创建可归档运行时输出技术失败报告。输入未获接受或在 worker 启动前取消时只有控制状态。详见[图版契约](../skills/paper-reproduction/references/plates.md)。
 
 ## 开发验证
 

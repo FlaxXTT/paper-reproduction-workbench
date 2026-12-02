@@ -89,6 +89,7 @@ approved = yesno("达到验收目标？", "approved", 3400, 150)
 retry = yesno("还有可用轮次？", "retry", 3620, 420)
 feedback = http("三路重新讨论 → 修订项", "/feedback", 3180, 650)
 report = http("保存复现报告", "/report", 3880, 150)
+nodes[-1].update(notesInFlow=True, notes="最终交付 report.html 图表对照和 report.json 证据裁决；未复现项与缺图须明确标记。")
 for chain in [
     [manual, sample, stage], [webhook, upload, stage],
     [stage, parse, search, goals, runner, audit_a, audit_b, audit_c, poll, ready],
