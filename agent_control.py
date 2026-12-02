@@ -19,6 +19,7 @@ from reproduction_evidence import digest, validate_plan
 
 STATE = engine.STATE / "agent-control"
 TOOL_NAMES = {"get_workflow", "apply_workflow", "start_run", "run_status", "cancel_run", "get_report", "stage_inputs"}
+_supervisors = {}
 ID = re.compile(r"[a-f0-9]{32}")
 
 
@@ -84,10 +85,13 @@ def start_run(arguments):
     atomic_json(directory / "workspace.json", workspace)
     atomic_json(directory / "request.json", {"mode": mode})
     supervisor = [sys.executable, str(Path(__file__).resolve()), "--supervise", run_id, *command]
-    with (directory / "events.jsonl").open("ab") as output, (directory / "workspace.json").open("rb") as source:
-        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
-        subprocess.Popen(supervisor, stdin=source, stdout=output, stderr=output,
-                         env={**os.environ, "PYTHONUTF8": "1"}, **options)
+    options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    for key, process in list(_supervisors.items()):
+        if process.poll() is not None:
+            _supervisors.pop(key, None)
+    _supervisors[run_id] = subprocess.Popen(
+        supervisor, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={**os.environ, "PYTHONUTF8": "1"}, **options)
     return {"run_id": run_id, "status": "running"}
 
 
@@ -118,6 +122,9 @@ def run_status(arguments):
     end = directory / "exit.json"
     if end.is_file():
         status = json.loads(end.read_text(encoding="utf-8"))["status"]
+        process = _supervisors.pop(directory.name, None)
+        if process is not None:
+            process.wait(timeout=5)
     else:
         status = "running" if (directory / "pid.json").exists() else "starting"
     return {"run_id": directory.name, "status": status, "events": events[-24:]}
@@ -168,16 +175,23 @@ def supervise(run_id, command):
     atomic_json(directory / "pid.json", {"pid": os.getpid()})
     if (directory / "cancel-requested").exists():
         stop(None, None)
-    with subprocess.Popen(command, env={**os.environ, "PAPER_BRIDGE_RUN_ID": run_id}) as child:
-        while True:
-            try:
-                code = child.wait(timeout=0.25)
-                break
-            except subprocess.TimeoutExpired:
-                if os.name == "nt" and (directory / "cancel-requested").exists():
-                    child.terminate()
-                    code = child.wait()
+    with (directory / "events.jsonl").open("ab") as output, (directory / "workspace.json").open("rb") as source:
+        try:
+            child = subprocess.Popen(command, stdin=source, stdout=output, stderr=output,
+                                     env={**os.environ, "PAPER_BRIDGE_RUN_ID": run_id})
+        except OSError:
+            atomic_json(directory / "exit.json", {"status": "error"})
+            raise
+        with child:
+            while True:
+                try:
+                    code = child.wait(timeout=0.25)
                     break
+                except subprocess.TimeoutExpired:
+                    if os.name == "nt" and (directory / "cancel-requested").exists():
+                        child.terminate()
+                        code = child.wait()
+                        break
     status = "cancelled" if (directory / "cancel-requested").exists() else ("finished" if code == 0 else "error")
     atomic_json(directory / "exit.json", {"status": status})
 
